@@ -1,0 +1,34 @@
+name: Compila Centro di Controllo
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estrai lo zip
+        run: |
+          ZIP=$(ls -t *.zip | head -n1)
+          mkdir -p sorgente && unzip -o -q "$ZIP" -d sorgente
+          DIR=$(dirname "$(find sorgente -name settings.gradle.kts | head -n1)")
+          echo "PROJ=$DIR" >> $GITHUB_ENV
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compila APK
+        run: cd "$PROJ" && gradle assembleRelease --no-daemon --stacktrace
+      - name: Prepara APK
+        run: cp "$PROJ/app/build/outputs/apk/release/app-release.apk" CentroDiControllo.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Centro di Controllo ${{ github.run_number }}
+          files: CentroDiControllo.apk
