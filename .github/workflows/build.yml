@@ -1,33 +1,60 @@
-name: Compila Centro di Controllo
+name: Compila APK
+
 on:
   push:
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Estrai lo zip
         run: |
-          ZIP=$(ls -t *.zip | head -n1)
-          mkdir -p sorgente && unzip -o -q "$ZIP" -d sorgente
-          DIR=$(dirname "$(find sorgente -name settings.gradle.kts | head -n1)")
-          echo "PROJ=$DIR" >> $GITHUB_ENV
+          ZIP=$(ls *.zip | head -1)
+          echo "Zip: $ZIP"
+          rm -rf progetto && mkdir progetto
+          unzip -q -o "$ZIP" -d progetto
+          DIR=$(dirname "$(find progetto -name settings.gradle.kts | head -1)")
+          echo "DIR=$DIR" >> $GITHUB_ENV
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Compila APK
-        run: cd "$PROJ" && gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Compila
+        id: compila
+        run: |
+          cd "$DIR"
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee ../log.txt
+          exit ${PIPESTATUS[0]}
+
+      - name: ERRORI (leggi qui)
+        if: failure() && steps.compila.outcome == 'failure'
+        run: |
+          grep -E "^e: |error:|FAILURE|What went wrong" -A 3 log.txt | head -80 || tail -60 log.txt
+
       - name: Prepara APK
-        run: cp "$PROJ/app/build/outputs/apk/release/app-release.apk" CentroDiControllo.apk
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          name: Centro di Controllo ${{ github.run_number }}
-          files: CentroDiControllo.apk
+        run: |
+          APK=$(find "$DIR" -name "*-release.apk" | head -1)
+          cp "$APK" CentroDiControllo.apk
+
+      - name: Crea la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ github.run_number }}"
+          gh release delete "$TAG" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" CentroDiControllo.apk \
+            --title "Centro di Controllo $TAG" \
+            --notes "APK compilato automaticamente" \
+            --target "${{ github.sha }}"
